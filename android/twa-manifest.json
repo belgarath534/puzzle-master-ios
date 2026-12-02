@@ -1,0 +1,38 @@
+{
+  "packageId": "app.netlify.glistening_pika_cbd458.twa",
+  "host": "puzzle-master.leonardomachado39137.workers.dev",
+  "name": "Puzzle Master",
+  "launcherName": "Puzzle",
+  "display": "standalone",
+  "themeColor": "#317EFB",
+  "themeColorDark": "#317EFB",
+  "navigationColor": "#317EFB",
+  "navigationColorDark": "#317EFB",
+  "backgroundColor": "#ffffff",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://puzzle-master.leonardomachado39137.workers.dev/icon512-512x512.png",
+  "maskableIconUrl": "https://puzzle-master.leonardomachado39137.workers.dev/icon512-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "my-key-alias"
+  },
+  "appVersionCode": 240,
+  "appVersion": "7.8",
+  "webManifestUrl": "https://puzzle-master.leonardomachado39137.workers.dev/manifest.json",
+  "fallbackType": "customtabs",
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "orientation": "portrait",
+  "fingerprints": [
+    {
+      "name": "release",
+      "value": "6B:E5:05:F0:F3:0B:4B:7F:C3:02:D1:0D:D6:1B:38:EC:EE:84:DC:66:BF:82:55:7E:0E:58:CC:81:B1:D2:E4:20"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "generatorApp": "@bubblewrap/cli"
+}
