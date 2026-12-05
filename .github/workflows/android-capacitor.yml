@@ -104,10 +104,14 @@ jobs:
           r = s.put(f"{base}/{edit}/tracks/production", json={"track": "production", "releases": [rel]})
           print("Track update:", r.status_code, r.text[:1500])
           if r.status_code >= 300: sys.exit(1)
-          r = s.post(f"{base}/{edit}:commit", params={"changesNotSentForReview": "true"})
-          print("Commit:", r.status_code, r.text[:1500])
+          # Google decides: while nothing waits, a commit goes to review by
+          # itself and the parameter is refused; otherwise it must be set.
+          r = s.post(f"{base}/{edit}:commit")
+          if r.status_code == 400 and "changesNotSentForReview" in r.text:
+              r = s.post(f"{base}/{edit}:commit", params={"changesNotSentForReview": "true"})
+          print("Commit:", r.status_code, r.text[:1500].replace("{", "(").replace("}", ")"))
           if r.status_code >= 300: sys.exit(1)
-          print("Done: production is", rel.get("name"), "- send it for review in Play Console, Publishing overview.")
+          print("Done: production is", rel.get("name"), "- check Publishing overview in Play Console.")
           PY
 
   build:
