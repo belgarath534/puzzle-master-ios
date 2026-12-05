@@ -2776,7 +2776,10 @@ function updateSyncUI() {
     if (statusText) statusText.textContent = t("sync_signed_in");
     if (emailText) emailText.textContent = _currentUser.email || "";
   } else {
-    if (signInBtn) signInBtn.style.display = "block";
+    // Android: Google sign-in is hidden until it's set up for the Android
+    // app (a Google Cloud Android client with the app's Play signing key).
+    const onAndroid = !!(window._pmCapacitor && window._pmCapacitor.getPlatform && window._pmCapacitor.getPlatform() === "android");
+    if (signInBtn) signInBtn.style.display = onAndroid ? "none" : "block";
     if (signOutBtn) signOutBtn.style.display = "none";
     if (statusText) statusText.textContent = t("sync_signed_out");
     if (emailText) emailText.textContent = "";
