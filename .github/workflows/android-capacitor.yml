@@ -101,7 +101,10 @@ jobs:
           elif [ -d .certs-repo ]; then
             echo "Android key files in ios-certificates:"
             find .certs-repo -not -path '*/.git/*' \( -iname '*.keystore' -o -iname '*.jks' \) -printf '  %P\n'
-            FOUND=$(find .certs-repo -not -path '*/.git/*' \( -iname '*.keystore' -o -iname '*.jks' \) | head -1)
+            # Puzzle Master's own key first (Dungeon Descent's is there too).
+            FOUND=$(find .certs-repo -not -path '*/.git/*' \( -iname '*.keystore' -o -iname '*.jks' \) -iname '*puzzle*' | head -1)
+            [ -z "$FOUND" ] && FOUND=$(find .certs-repo -not -path '*/.git/*' \( -iname '*.keystore' -o -iname '*.jks' \) -not -iname '*dungeon*' | head -1)
+            echo "Using: ${FOUND#.certs-repo/}"
             [ -n "$FOUND" ] && cp "$FOUND" "$KS"
           fi
           rm -rf .certs-repo
@@ -164,3 +167,6 @@ jobs:
           track: ${{ inputs.track }}
           releaseName: ${{ env.PM_VERSION_NAME }} (${{ env.PM_VERSION_CODE }})
           status: ${{ inputs.track == 'production' && 'draft' || 'completed' }}
+          # Google asks for this while the app has changes waiting in Play
+          # Console: the release is saved, and you press "Send for review" there.
+          changesNotSentForReview: true
