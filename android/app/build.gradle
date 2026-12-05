@@ -12,7 +12,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Above the web wrapper's last (240). The workflow can raise it.
         versionCode (System.getenv("PM_VERSION_CODE") ?: "250").toInteger()
-        versionName System.getenv("PM_VERSION_NAME") ?: "8.0"
+        versionName(System.getenv("PM_VERSION_NAME") ?: "8.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -28,8 +28,8 @@ android {
             if (System.getenv("PM_KEYSTORE_PATH")) {
                 storeFile file(System.getenv("PM_KEYSTORE_PATH"))
                 storePassword System.getenv("PM_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("PM_KEY_ALIAS") ?: "my-key-alias"
-                keyPassword System.getenv("PM_KEY_PASSWORD") ?: System.getenv("PM_KEYSTORE_PASSWORD")
+                keyAlias(System.getenv("PM_KEY_ALIAS") ?: "my-key-alias")
+                keyPassword(System.getenv("PM_KEY_PASSWORD") ?: System.getenv("PM_KEYSTORE_PASSWORD"))
             }
         }
     }
