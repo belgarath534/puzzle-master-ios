@@ -10,8 +10,14 @@
 # Without a key it still builds, unsigned, to show that it compiles.
 #
 # Run it: push to claude/capacitor-android, or Actions, "Android (Capacitor,
-# Puzzle Master)", Run workflow. The signed .aab is attached to the run, to
-# upload in the Play Console.
+# Puzzle Master)", Run workflow. The signed .aab is attached to the run.
+#
+# Sending it to Google Play: Run workflow and pick a track ("none" only
+# builds). Needs the GOOGLE_PLAY_SERVICE_ACCOUNT_JSON secret: the same
+# service account key JSON as Codemagic's GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS
+# (it must have access to Puzzle Master in Play Console, Users and permissions).
+# Testing tracks go out right away; production goes in as a DRAFT, to check
+# and send for review in the Play Console yourself.
 name: Android (Capacitor, Puzzle Master)
 
 on:
@@ -25,6 +31,11 @@ on:
       version_name:
         description: "Version name players see"
         default: "8.0"
+      track:
+        description: "Send to Google Play (none = only build)"
+        type: choice
+        default: none
+        options: [none, internal, alpha, beta, production]
 
 concurrency:
   group: android-capacitor-${{ github.ref }}
@@ -133,3 +144,23 @@ jobs:
             android/app/build/outputs/bundle/release/*.aab
             android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Send to Google Play
+        if: inputs.track != '' && inputs.track != 'none'
+        env:
+          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_JSON" ]; then echo "::error::Add the GOOGLE_PLAY_SERVICE_ACCOUNT_JSON secret first."; exit 1; fi
+          if [ -z "$PM_KEYSTORE_PATH" ]; then echo "::error::The build isn't signed (no key found), so Google Play would refuse it."; exit 1; fi
+          echo "Sending version $PM_VERSION_NAME ($PM_VERSION_CODE) to the ${{ inputs.track }} track."
+
+      - name: Upload the app bundle
+        if: inputs.track != '' && inputs.track != 'none'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: app.netlify.glistening_pika_cbd458.twa
+          releaseFiles: android/app/build/outputs/bundle/release/*.aab
+          track: ${{ inputs.track }}
+          releaseName: ${{ env.PM_VERSION_NAME }} (${{ env.PM_VERSION_CODE }})
+          status: ${{ inputs.track == 'production' && 'draft' || 'completed' }}
