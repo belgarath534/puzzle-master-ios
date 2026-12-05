@@ -35,7 +35,7 @@ on:
         description: "Send to Google Play (none = only build)"
         type: choice
         default: none
-        options: [none, status, internal, alpha, beta, production]
+        options: [none, status, finish-production, internal, alpha, beta, production]
 
 concurrency:
   group: android-capacitor-${{ github.ref }}
@@ -70,8 +70,48 @@ jobs:
           s.delete(f"{base}/{edit}")
           PY
 
+  # "finish-production": turns the production draft of the version code
+  # given into the full production release (replacing an older one waiting
+  # there), saved for you to send for review in Play Console. Uploads nothing.
+  finish-production:
+    if: inputs.track == 'finish-production'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the draft the production release
+        env:
+          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          CODE: ${{ inputs.version_code }}
+        run: |
+          pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import json, os, sys
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import AuthorizedSession
+          pkg = "app.netlify.glistening_pika_cbd458.twa"
+          code = os.environ["CODE"]
+          creds = service_account.Credentials.from_service_account_info(
+              json.loads(os.environ["PLAY_JSON"]), scopes=["https://www.googleapis.com/auth/androidpublisher"])
+          s = AuthorizedSession(creds)
+          base = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{pkg}/edits"
+          edit = s.post(base).json()["id"]
+          track = s.get(f"{base}/{edit}/tracks/production").json()
+          mine = [r for r in track.get("releases", []) if code in r.get("versionCodes", [])]
+          if not mine:
+              print("No production release with version code", code); sys.exit(1)
+          rel = mine[0]
+          rel["status"] = "completed"
+          rel.pop("userFraction", None)
+          r = s.put(f"{base}/{edit}/tracks/production", json={"track": "production", "releases": [rel]})
+          print("Track update:", r.status_code, r.text[:1500])
+          if r.status_code >= 300: sys.exit(1)
+          r = s.post(f"{base}/{edit}:commit", params={"changesNotSentForReview": "true"})
+          print("Commit:", r.status_code, r.text[:1500])
+          if r.status_code >= 300: sys.exit(1)
+          print("Done: production is", rel.get("name"), "- send it for review in Play Console, Publishing overview.")
+          PY
+
   build:
-    if: inputs.track != 'status'
+    if: inputs.track != 'status' && inputs.track != 'finish-production'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
