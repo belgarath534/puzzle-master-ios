@@ -111,7 +111,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew bundleRelease assembleRelease --no-daemon
+          ./gradlew bundleRelease assembleRelease --no-daemon --stacktrace
           ls -la app/build/outputs/bundle/release app/build/outputs/apk/release
 
       - name: Check the signature matches the Play listing's upload key
