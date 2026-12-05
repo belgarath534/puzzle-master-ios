@@ -1,0 +1,135 @@
+# Builds Puzzle Master for Android with the game INSIDE the app (Capacitor,
+# like the iOS version), so it never needs the website. Same Google Play
+# listing as before (app.netlify.glistening_pika_cbd458.twa), signed with the
+# same upload key.
+#
+# The key: the build looks for an Android keystore (*.keystore or *.jks) in
+# the private ios-certificates repo, with the CERTS_REPO_TOKEN secret (the
+# same token as the iOS builds), or takes ANDROID_KEYSTORE_BASE64 if set.
+# The password: the ANDROID_KEYSTORE_PASSWORD secret (alias my-key-alias).
+# Without a key it still builds, unsigned, to show that it compiles.
+#
+# Run it: push to claude/capacitor-android, or Actions, "Android (Capacitor,
+# Puzzle Master)", Run workflow. The signed .aab is attached to the run, to
+# upload in the Play Console.
+name: Android (Capacitor, Puzzle Master)
+
+on:
+  push:
+    branches: [claude/capacitor-android]
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Google Play version code (above every one uploaded before)"
+        default: "250"
+      version_name:
+        description: "Version name players see"
+        default: "8.0"
+
+concurrency:
+  group: android-capacitor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PM_VERSION_CODE: ${{ inputs.version_code || '250' }}
+      PM_VERSION_NAME: ${{ inputs.version_name || '8.0' }}
+      # The upload key's fingerprint the Play listing knows (twa/twa-manifest.json).
+      EXPECTED_SHA256: "6B:E5:05:F0:F3:0B:4B:7F:C3:02:D1:0D:D6:1B:38:EC:EE:84:DC:66:BF:82:55:7E:0E:58:CC:81:B1:D2:E4:20"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install and copy the game into the Android app
+        run: |
+          npm install --no-audit --no-fund
+          npx cap sync android
+
+      - name: Clean the certificates token
+        env:
+          CERTS_REPO_TOKEN: ${{ secrets.CERTS_REPO_TOKEN }}
+        run: |
+          CLEAN=$(printf '%s' "$CERTS_REPO_TOKEN" | tr -d '[:space:]')
+          if [ -n "$CLEAN" ]; then
+            echo "::add-mask::$CLEAN"
+            echo "CLEAN_CERTS_TOKEN=$CLEAN" >> "$GITHUB_ENV"
+          else
+            echo "::warning::CERTS_REPO_TOKEN isn't set in this repo, so ios-certificates can't be read."
+          fi
+
+      - name: Get key files from ios-certificates
+        if: env.CLEAN_CERTS_TOKEN != ''
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: belgarath534/ios-certificates
+          token: ${{ env.CLEAN_CERTS_TOKEN }}
+          path: .certs-repo
+
+      - name: Find the Android signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/upload.keystore"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS"
+            echo "Key: from the ANDROID_KEYSTORE_BASE64 secret."
+          elif [ -d .certs-repo ]; then
+            echo "Android key files in ios-certificates:"
+            find .certs-repo -not -path '*/.git/*' \( -iname '*.keystore' -o -iname '*.jks' \) -printf '  %P\n'
+            FOUND=$(find .certs-repo -not -path '*/.git/*' \( -iname '*.keystore' -o -iname '*.jks' \) | head -1)
+            [ -n "$FOUND" ] && cp "$FOUND" "$KS"
+          fi
+          rm -rf .certs-repo
+          if [ ! -s "$KS" ]; then
+            echo "::warning::No Android signing key found: building unsigned (to check that it compiles)."
+            exit 0
+          fi
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Found the key, but the ANDROID_KEYSTORE_PASSWORD secret isn't set: building unsigned."
+            exit 0
+          fi
+          echo "Keys in the keystore (alias and fingerprint):"
+          keytool -list -v -keystore "$KS" -storepass "$ANDROID_KEYSTORE_PASSWORD" | grep -E "Alias name|SHA256:" || true
+          echo "PM_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+          echo "PM_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Build (app bundle for Google Play, and an APK to install by hand)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease --no-daemon
+          ls -la app/build/outputs/bundle/release app/build/outputs/apk/release
+
+      - name: Check the signature matches the Play listing's upload key
+        if: env.PM_KEYSTORE_PATH != ''
+        run: |
+          AAB=$(ls android/app/build/outputs/bundle/release/*.aab | head -1)
+          GOT=$(keytool -printcert -jarfile "$AAB" | grep -m1 "SHA256:" | awk '{print $2}')
+          echo "Signed with: $GOT"
+          if [ "$GOT" = "$EXPECTED_SHA256" ]; then
+            echo "✅ Same upload key as the Play listing."
+          else
+            echo "::warning::This key ($GOT) isn't the one the old app was signed with ($EXPECTED_SHA256). Google Play will refuse the upload unless it's your registered upload key."
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: puzzle-master-android-${{ env.PM_VERSION_NAME }}-${{ env.PM_VERSION_CODE }}
+          path: |
+            android/app/build/outputs/bundle/release/*.aab
+            android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

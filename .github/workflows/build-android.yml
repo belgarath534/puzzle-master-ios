@@ -1,3 +1,6 @@
+# THE OLD WAY (kept as a fallback): the Trusted Web Activity in twa/, which
+# only opens the website. The app now ships the game inside it: see
+# android-capacitor.yml.
 # Builds the Puzzle Master Android app (a Trusted Web Activity wrapping
 # https://puzzle-master.leonardomachado39137.workers.dev) with Bubblewrap, signs it with
 # the existing Google Play signing key, and uploads the signed .aab/.apk as a
@@ -8,13 +11,13 @@
 #   ANDROID_KEYSTORE_PASSWORD - the keystore/key password (same for both, alias my-key-alias)
 #
 # Run by hand: Actions -> Build Android (Puzzle Master) -> Run workflow.
-name: Build Android (Puzzle Master)
+name: Build Android web wrapper (old, Puzzle Master)
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/build-android.yml']
+    paths: ['twa/**', '.github/workflows/build-android.yml']
 
 jobs:
   build:
@@ -48,7 +51,7 @@ jobs:
           EOF
 
       - name: Decode the signing key
-        working-directory: android
+        working-directory: twa
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -59,11 +62,11 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android.keystore
 
       - name: Generate the Android project from twa-manifest.json
-        working-directory: android
+        working-directory: twa
         run: bubblewrap update --skipVersionUpgrade
 
       - name: Build and sign the AAB/APK
-        working-directory: android
+        working-directory: twa
         env:
           BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -74,6 +77,6 @@ jobs:
         with:
           name: puzzle-master-android
           path: |
-            android/app-release-bundle.aab
-            android/app-release-signed.apk
+            twa/app-release-bundle.aab
+            twa/app-release-signed.apk
           if-no-files-found: error

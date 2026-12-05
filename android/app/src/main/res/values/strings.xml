@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">puzzle master</string>
+    <string name="title_activity_main">puzzle master</string>
+    <string name="package_name">com.puzzle.master</string>
+    <string name="custom_url_scheme">com.puzzle.master</string>
+</resources>
