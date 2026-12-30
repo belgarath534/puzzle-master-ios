@@ -1,4 +1,4 @@
-const cacheName = 'puzzle-dynamic-cache-v1';
+const cacheName = 'puzzle-dynamic-cache-v2';
 
 // Install service worker and cache core files
 self.addEventListener('install', e => {
