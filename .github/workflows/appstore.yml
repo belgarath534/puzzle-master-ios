@@ -1,0 +1,116 @@
+# Puzzle Master on the App Store, from GitHub (Codemagic isn't used any more).
+#   build:   build, sign and upload to TestFlight (fastlane match, like the other games)
+#   listing: App Store text from appstore/listing.json (tools/appstore_upload.py)
+#   version: make the version in listing.json and fill in What's New (tools/asc_new_version.py)
+#   review:  put the newest build on the version (tools/asc_review_prep.py)
+#   submit:  send it to App Review (tools/asc_submit.py)
+# Needs the same repository secrets as the other games: ASC_KEY_ID, ASC_ISSUER_ID,
+# ASC_KEY_P8, MATCH_PASSWORD, CERTS_REPO_TOKEN.
+name: App Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [build, listing, version, review, submit]
+        default: build
+
+concurrency:
+  group: appstore
+  cancel-in-progress: false
+
+jobs:
+  appstore:
+    runs-on: ${{ inputs.action == 'build' && (vars.MAC_RUNNER || 'macos-15') || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    env:
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      CERTS_REPO_TOKEN: ${{ secrets.CERTS_REPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets
+        run: |
+          missing=0
+          for name in MATCH_PASSWORD CERTS_REPO_TOKEN ASC_ISSUER_ID; do
+            if [ -n "${!name}" ]; then echo "✅ $name is set"; else echo "❌ $name is missing"; missing=1; fi
+          done
+          CLEAN=$(printf '%s' "$CERTS_REPO_TOKEN" | tr -d '[:space:]')
+          echo "::add-mask::$CLEAN"
+          echo "CLEAN_CERTS_TOKEN=$CLEAN" >> "$GITHUB_ENV"
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CLEAN" https://api.github.com/repos/belgarath534/ios-certificates)
+          if [ "$CODE" = "200" ]; then echo "✅ Token can reach ios-certificates"; else echo "❌ Token can't reach ios-certificates (HTTP $CODE)"; missing=1; fi
+          exit $missing
+
+      - name: Get key files from ios-certificates
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: belgarath534/ios-certificates
+          token: ${{ env.CLEAN_CERTS_TOKEN }}
+          path: .certs-repo
+
+      - name: Collect Apple API keys
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$HOME/.asc/candidates"
+          if [ -d .certs-repo ]; then
+            find .certs-repo -name '*.p8' -not -path '*/.git/*' -exec cp {} "$HOME/.asc/candidates/" \;
+          fi
+          if [ -n "$ASC_KEY_P8" ] && [ -n "$ASC_KEY_ID" ]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$HOME/.asc/candidates/secret_$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]').p8"
+          fi
+          rm -rf .certs-repo
+          echo "Keys found: $(ls "$HOME/.asc/candidates" | tr '\n' ' ')"
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: ${{ inputs.action == 'build' }}
+
+      - name: Find the key Apple accepts
+        run: ruby scripts/check_asc_key.rb
+
+      - name: App Store Connect step
+        if: inputs.action != 'build'
+        run: |
+          pip install --quiet pyjwt cryptography requests
+          export APP_STORE_CONNECT_ISSUER_ID="$ASC_ISSUER_ID" APP_STORE_CONNECT_KEY_IDENTIFIER="$GOOD_KEY_ID"
+          export APP_STORE_CONNECT_PRIVATE_KEY="$(cat "$ASC_KEY_PATH")"
+          case "${{ inputs.action }}" in
+            listing) python3 tools/appstore_upload.py ;;
+            version) python3 tools/asc_new_version.py ;;
+            review)  python3 tools/asc_review_prep.py ;;
+            submit)  python3 tools/asc_submit.py ;;
+          esac
+
+      - uses: actions/setup-node@v4
+        if: inputs.action == 'build'
+        with:
+          node-version: 22
+
+      - name: Capacitor
+        if: inputs.action == 'build'
+        run: |
+          npm install --legacy-peer-deps
+          npx cap sync ios
+
+      - name: Use the newest Xcode on this Mac
+        if: inputs.action == 'build'
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST"; fi
+          xcodebuild -version
+
+      - name: Build, sign and upload to TestFlight
+        if: inputs.action == 'build'
+        run: bundle exec fastlane ios beta
+
+      - name: Remove keys
+        if: always()
+        run: rm -rf "$HOME/.asc"

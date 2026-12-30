@@ -1,0 +1,64 @@
+require "base64"
+
+default_platform(:ios)
+
+# Signed the same way as Leo's other games: fastlane match with the shared
+# certificate, kept encrypted in the private ios-certificates repo.
+APP_ID = "com.puzzle.master"
+TARGET = "App"
+PROJECT = File.expand_path("../ios/App/App.xcodeproj", __dir__)
+CERTS_REPO = "https://github.com/belgarath534/ios-certificates.git"
+
+def api_key!
+  app_store_connect_api_key(
+    key_id: ENV.fetch("GOOD_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_filepath: ENV.fetch("ASC_KEY_PATH"),
+    duration: 1200,
+    in_house: false
+  )
+end
+
+platform :ios do
+  desc "Puzzle Master to TestFlight"
+  lane :beta do
+    setup_ci
+    api_key = api_key!
+    match(
+      type: "appstore",
+      app_identifier: [APP_ID],
+      git_url: CERTS_REPO,
+      git_basic_authorization: Base64.strict_encode64("x-access-token:#{ENV.fetch('CLEAN_CERTS_TOKEN')}"),
+      api_key: api_key,
+      readonly: false
+    )
+    team_id = ENV.fetch("sigh_#{APP_ID}_appstore_team-id")
+    profile = ENV.fetch("sigh_#{APP_ID}_appstore_profile-name")
+    update_code_signing_settings(path: PROJECT, targets: [TARGET], use_automatic_signing: false,
+                                 team_id: team_id, code_sign_identity: "Apple Distribution",
+                                 profile_name: profile, bundle_identifier: APP_ID)
+    version = get_version_number(xcodeproj: PROJECT, target: TARGET)
+    build_number = latest_testflight_build_number(api_key: api_key, app_identifier: APP_ID, version: version,
+                                                  initial_build_number: 0).to_i + 1
+    UI.message("Version #{version}, build #{build_number}")
+    build_app(
+      project: PROJECT,
+      scheme: TARGET,
+      configuration: "Release",
+      destination: "generic/platform=iOS",
+      export_method: "app-store-connect",
+      output_directory: "build/ios",
+      xcargs: "CURRENT_PROJECT_VERSION=#{build_number}",
+      export_options: { provisioningProfiles: { APP_ID => profile } }
+    )
+    upload_to_testflight(
+      api_key: api_key,
+      app_identifier: APP_ID,
+      uses_non_exempt_encryption: false,
+      distribute_external: false,
+      skip_waiting_for_build_processing: false,
+      wait_processing_timeout_duration: 2700
+    )
+    UI.success("🚀 Puzzle Master #{version} build #{build_number} is on TestFlight")
+  end
+end
